@@ -2,6 +2,8 @@ require('dotenv').config();
 
 module.exports = {
   port: process.env.PORT || 3000,
+  /** Engine.IO path; must match Flutter `SOCKET_IO_PATH` / nginx when using a subpath (e.g. `/api/socket.io`). */
+  socketIoPath: process.env.SOCKET_IO_PATH || '/socket.io',
   mongodbUri: process.env.MONGODB_URI || '',
   jwtSecret: process.env.JWT_SECRET || '',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
