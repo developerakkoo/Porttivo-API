@@ -46,7 +46,7 @@ module.exports = {
     `http://localhost:${process.env.PORT || 3000}/api/payments/payu/webhook`,
   cashfreeMode: process.env.CASHFREE_MODE || 'sandbox',
   cashfreeClientId: process.env.CASHFREE_CLIENT_ID || '',
-  cashfreeClientSecret: process.env.CASHFREE_CLIENT_SECRET || 'cfsk_ma_test_9bcfa79b624f3de0e0e7699c5eb37bd1_6cf1ef64',
+  cashfreeClientSecret: process.env.CASHFREE_CLIENT_SECRET || '',
   cashfreeWebhookSecret: process.env.CASHFREE_WEBHOOK_SECRET || process.env.CASHFREE_CLIENT_SECRET || '',
   cashfreeApiVersion: process.env.CASHFREE_API_VERSION || '2023-08-01',
   cashfreeApiBaseUrl:
