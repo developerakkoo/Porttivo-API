@@ -128,9 +128,7 @@ module.exports = {
   razorpayMode: process.env.RAZORPAY_MODE || 'production',
   razorpayKeyId: process.env.RAZORPAY_KEY_ID || '',
   razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET || '',
-  razorpayWebhookSecret:
-    process.env.RAZORPAY_WEBHOOK_SECRET ||
-    '',
+  razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || '',
   razorpayApiBaseUrl:
     process.env.RAZORPAY_API_BASE_URL || 'https://api.razorpay.com/v1',
   razorpayCheckoutUrl:
@@ -149,9 +147,7 @@ module.exports = {
     process.env.RAZORPAY_PAYOUT_KEY_SECRET || process.env.RAZORPAY_KEY_SECRET || '',
   razorpayPayoutWebhookSecret:
     process.env.RAZORPAY_PAYOUT_WEBHOOK_SECRET ||
-    process.env.RAZORPAY_WEBHOOK_SECRET ||
-    process.env.RAZORPAY_KEY_SECRET ||
-    'asdfghjklop0987654321dfvbn',
+    '',
   razorpayPayoutApiBaseUrl:
     process.env.RAZORPAY_PAYOUT_API_BASE_URL || 'https://api.razorpay.com/v1',
   razorpayPayoutAccountNumber:
