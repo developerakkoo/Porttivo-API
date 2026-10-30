@@ -1,6 +1,6 @@
 const { error, info, warn } = require('../utils/logger')
 
-function serializePayload(payload) {
+function serializePayload (payload) {
   if (payload === undefined) {
     return null
   }
@@ -16,7 +16,7 @@ function serializePayload(payload) {
   return payload
 }
 
-function summarizePayload(payload) {
+function summarizePayload (payload) {
   if (payload === null || payload === undefined) {
     return null
   }
@@ -35,7 +35,10 @@ function summarizePayload(payload) {
     parts.push(`success: ${payload.success}`)
   }
 
-  if (Object.prototype.hasOwnProperty.call(payload, 'message') && payload.message) {
+  if (
+    Object.prototype.hasOwnProperty.call(payload, 'message') &&
+    payload.message
+  ) {
     parts.push(`message: ${payload.message}`)
   }
 
@@ -63,7 +66,7 @@ function summarizePayload(payload) {
   return parts.length > 0 ? parts.join(', ') : null
 }
 
-function logApiRequest(req, res, next) {
+function logApiRequest (req, res, next) {
   let responsePayload
 
   const originalJson = res.json.bind(res)
@@ -90,9 +93,11 @@ function logApiRequest(req, res, next) {
       return
     }
 
-    const level = res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info'
+    const level =
+      res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info'
     const logger = level === 'error' ? error : level === 'warn' ? warn : info
-    logger(summary)
+    const apiInfo = `${req.method} ${req.originalUrl.split('?')[0]}`
+    logger(`${apiInfo} | ${summary}`)
   })
 
   next()
