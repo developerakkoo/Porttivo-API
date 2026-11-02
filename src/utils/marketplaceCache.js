@@ -11,6 +11,8 @@ const MARKETPLACE_POST_DETAIL_TTL = 30
 const MARKETPLACE_BOOKING_LIST_TTL = 20
 const MARKETPLACE_BOOKING_STATS_TTL = 45
 const MARKETPLACE_PAYMENT_LIST_TTL = 45
+const MARKETPLACE_CONVERSATION_LIST_TTL = 15
+const MARKETPLACE_ROUTE_CONVERSATION_TTL = 15
 
 const sortValue = value => {
   if (Array.isArray(value)) return value.map(sortValue)
@@ -74,6 +76,12 @@ const bookingStatsKey = userId =>
   `marketplace:bookings:user:${String(userId)}:stats`
 const paymentListKey = (userId, query = {}) =>
   `marketplace:payments:user:${String(userId)}:list:${hashValue(query)}`
+// Conversation responses are personalized: include the viewing transporter in
+// every key so hidden threads and unread counts can never leak between users.
+const conversationListKey = (userId, query = {}) =>
+  `marketplace:conversations:user:${String(userId)}:list:${hashValue(query)}`
+const routeConversationListKey = (userId, transporterId, query = {}) =>
+  `marketplace:conversations:user:${String(userId)}:transporter:${String(transporterId)}:routes:${hashValue(query)}`
 const normalizeCacheId = value => {
   const id = value && typeof value === 'object'
     ? value._id || value.id || value
@@ -147,6 +155,17 @@ const invalidateMarketplaceBookingCaches = async (...userIds) => {
   return results.every(Boolean)
 }
 
+const invalidateMarketplaceConversationCaches = async (...userIds) => {
+  const uniqueIds = [...new Set(userIds.map(normalizeCacheId).filter(Boolean))]
+  const results = await Promise.all(uniqueIds.map(async userId => {
+    const pattern = `marketplace:conversations:user:${userId}:*`
+    const invalidated = await deleteMarketplacePattern(pattern)
+    logCacheEvent('CACHE INVALIDATION', { pattern, skipped: !invalidated })
+    return invalidated
+  }))
+  return results.every(Boolean)
+}
+
 const invalidateMarketplacePaymentCaches = async (...userIds) => {
   const uniqueIds = [...new Set(userIds.map(normalizeCacheId).filter(Boolean))]
   const results = await Promise.all(uniqueIds.map(async userId => {
@@ -164,17 +183,22 @@ module.exports = {
   MARKETPLACE_BOOKING_LIST_TTL,
   MARKETPLACE_BOOKING_STATS_TTL,
   MARKETPLACE_PAYMENT_LIST_TTL,
+  MARKETPLACE_CONVERSATION_LIST_TTL,
+  MARKETPLACE_ROUTE_CONVERSATION_TTL,
   serializeStable,
   vehiclePostSearchKey,
   vehiclePostDetailKey,
   bookingListKey,
   bookingStatsKey,
   paymentListKey,
+  conversationListKey,
+  routeConversationListKey,
   getMarketplaceCache,
   setMarketplaceCache,
   invalidateMarketplaceSearchCache,
   invalidateMarketplacePostCache,
   invalidateMarketplaceCaches,
   invalidateMarketplaceBookingCaches,
+  invalidateMarketplaceConversationCaches,
   invalidateMarketplacePaymentCaches
 }

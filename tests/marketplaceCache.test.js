@@ -552,6 +552,7 @@ const marketplaceCacheTests = [
       await cache.invalidateMarketplaceCaches('post-1')
       await cache.invalidateMarketplaceBookingCaches('buyer-1', 'seller-1')
       await cache.invalidateMarketplaceBookingCaches({ _id: 'buyer-2' })
+      await cache.invalidateMarketplaceConversationCaches('buyer-1', 'seller-1')
       await cache.invalidateMarketplacePaymentCaches('payer-1', 'beneficiary-1')
       await cache.invalidateMarketplacePaymentCaches({ id: 'payer-2' })
 
@@ -560,9 +561,29 @@ const marketplaceCacheTests = [
       assert.ok(patterns.includes('marketplace:bookings:user:buyer-1:*'))
       assert.ok(patterns.includes('marketplace:bookings:user:seller-1:*'))
       assert.ok(patterns.includes('marketplace:bookings:user:buyer-2:*'))
+      assert.ok(patterns.includes('marketplace:conversations:user:buyer-1:*'))
+      assert.ok(patterns.includes('marketplace:conversations:user:seller-1:*'))
       assert.ok(patterns.includes('marketplace:payments:user:payer-1:*'))
       assert.ok(patterns.includes('marketplace:payments:user:beneficiary-1:*'))
       assert.ok(patterns.includes('marketplace:payments:user:payer-2:*'))
+    }
+  },
+  {
+    name: 'Marketplace conversation cache keys are isolated by viewer, transporter, and filters',
+    run() {
+      const cache = loadMarketplaceCache()
+      assert.notEqual(
+        cache.conversationListKey('buyer-1', { page: 1 }),
+        cache.conversationListKey('buyer-2', { page: 1 })
+      )
+      assert.notEqual(
+        cache.routeConversationListKey('buyer-1', 'seller-1', { filter: 'all' }),
+        cache.routeConversationListKey('buyer-1', 'seller-2', { filter: 'all' })
+      )
+      assert.notEqual(
+        cache.routeConversationListKey('buyer-1', 'seller-1', { filter: 'all' }),
+        cache.routeConversationListKey('buyer-1', 'seller-1', { filter: 'unread' })
+      )
     }
   },
   {

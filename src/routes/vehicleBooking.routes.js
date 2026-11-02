@@ -6,6 +6,7 @@ const {
   getBooking,
   getMyBookings,
   getConversations,
+  getRouteConversations,
   proposePriceOffer,
   acceptProposal,
   declineProposal,
@@ -41,6 +42,13 @@ router.get('/my-bookings', getMyBookings);
  * @access  Private (Transporter only)
  */
 router.get('/conversations', getConversations);
+
+/**
+ * @route   GET /api/vehicle-bookings/conversations/:transporterId/routes
+ * @desc    Booking-based route threads for one transporter conversation
+ * @access  Private (only one of the two booking participants)
+ */
+router.get('/conversations/:transporterId/routes', getRouteConversations);
 
 /**
  * @route   PATCH /api/vehicle-bookings/:id/hide-from-inbox

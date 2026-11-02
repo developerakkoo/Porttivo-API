@@ -94,5 +94,7 @@ transporterMessageSchema.index({ status: 1, createdAt: -1 });
 transporterMessageSchema.index({ readAt: 1 });
 transporterMessageSchema.index({ receiverId: 1, status: 1 });
 transporterMessageSchema.index({ bookingId: 1, status: 1 });
+// Supports route unread aggregation for a transporter without scanning all chat history.
+transporterMessageSchema.index({ receiverId: 1, bookingId: 1, status: 1, createdAt: -1 });
 
 module.exports = mongoose.model('TransporterMessage', transporterMessageSchema);

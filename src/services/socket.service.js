@@ -71,10 +71,34 @@ const supportTicketService = require('./supportTicket.service')
 const {
   fetchMarketplacePaymentSnapshotByTrip
 } = require('./marketplacePayment.service')
-const { invalidateMarketplaceBookingCaches } = require('../utils/marketplaceCache')
+const {
+  invalidateMarketplaceBookingCaches,
+  invalidateMarketplaceConversationCaches
+} = require('../utils/marketplaceCache')
+const { invalidateUnreadMessageCache } = require('../utils/unreadMessageCache')
 const env = require('../config/env')
 let io = null
 let staleDriverTrackingTimer = null
+// Presence is intentionally process-local, matching the existing Socket.IO
+// room setup. A multi-node deployment should back this with the Socket.IO
+// adapter rather than treating it as durable profile data.
+const onlineTransporterSockets = new Map()
+const markTransporterOnline = (transporterId, socketId) => {
+  if (!transporterId) return
+  const id = String(transporterId)
+  const sockets = onlineTransporterSockets.get(id) || new Set()
+  sockets.add(socketId)
+  onlineTransporterSockets.set(id, sockets)
+}
+const markTransporterOffline = (transporterId, socketId) => {
+  const id = transporterId && String(transporterId)
+  const sockets = id && onlineTransporterSockets.get(id)
+  if (!sockets) return
+  sockets.delete(socketId)
+  if (sockets.size === 0) onlineTransporterSockets.delete(id)
+}
+const isTransporterOnline = transporterId =>
+  Boolean(transporterId && onlineTransporterSockets.get(String(transporterId))?.size)
 
 const getTripVehicleSelector = trip => {
   if (trip.vehicleId) {
@@ -512,6 +536,7 @@ const initializeSocketIO = httpServer => {
       socket.user.userType === 'transporter' ||
       socket.user.userType === 'company-user'
     ) {
+      markTransporterOnline(getTransporterScopeId(socket.user), socket.id)
       logTransporterSocketLifecycle('connected', socket)
     }
 
@@ -1984,6 +2009,11 @@ const initializeSocketIO = httpServer => {
           booking.buyerId,
           booking.sellerId
         )
+        await invalidateMarketplaceConversationCaches(
+          booking.buyerId,
+          booking.sellerId
+        )
+        await invalidateUnreadMessageCache(receiverId)
         logSocketEvent('chat:message:send', socket, {
           bookingId,
           messageId: createdMsg._id?.toString?.() || null,
@@ -2008,6 +2038,25 @@ const initializeSocketIO = httpServer => {
         io.to(`chat:${bookingId}`).emit('chat:message:new', payload)
         io.to(`transporter:${receiverId}`).emit('chat:message:new', payload)
         io.to(`transporter:${receiverId}`).emit('message:new', payload)
+        const routeUnreadCount = await TransporterMessage.countDocuments({
+          bookingId,
+          receiverId,
+          status: { $ne: 'READ' }
+        })
+        io.to(`transporter:${receiverId}`).emit('marketplace:conversation:updated', {
+          transporterId: actorId,
+          bookingId: String(bookingId),
+          lastMessage: populatedMessage,
+          routeUnreadCount,
+          refresh: true
+        })
+        io.to(`transporter:${actorId}`).emit('marketplace:conversation:updated', {
+          transporterId: receiverId.toString(),
+          bookingId: String(bookingId),
+          lastMessage: populatedMessage,
+          routeUnreadCount: 0,
+          refresh: true
+        })
 
         try {
           const notif = buildMarketplaceMessageNotificationFields({
@@ -2109,7 +2158,9 @@ const initializeSocketIO = httpServer => {
           },
           { new: true }
         )
-        await invalidateMarketplaceBookingCaches(actorId)
+        await invalidateMarketplaceBookingCaches(booking.buyerId, booking.sellerId)
+        await invalidateMarketplaceConversationCaches(booking.buyerId, booking.sellerId)
+        await invalidateUnreadMessageCache(actorId)
 
         const readPayload = {
           bookingId: message.bookingId,
@@ -2473,6 +2524,7 @@ const initializeSocketIO = httpServer => {
       // 🔥 USER OFFLINE EVENT
       const transporterScopeId = getTransporterScopeId(socket.user)
       if (transporterScopeId) {
+        markTransporterOffline(transporterScopeId, socket.id)
         io.to(`transporter:${transporterScopeId}`).emit('user:offline', {
           userId: transporterScopeId
         })
@@ -2997,6 +3049,7 @@ const emitVehicleTypeRequestUpdated = (transporterId, requestPayload) => {
 module.exports = {
   initializeSocketIO,
   getIO,
+  isTransporterOnline,
   emitTripCreated,
   emitTripCreatedForCustomer,
   emitBookingAccepted,

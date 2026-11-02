@@ -8,7 +8,7 @@ const TransporterMessage = require('../models/TransporterMessage')
 const Vehicle = require('../models/Vehicle')
 const Transporter = require('../models/Transporter')
 const { createTripFromBooking } = require('../services/bookingToTrip.service')
-const { getIO } = require('../services/socket.service')
+const { getIO, isTransporterOnline } = require('../services/socket.service')
 const {
   VehicleBookingAudit,
   BOOKING_AUDIT_ACTIONS
@@ -29,14 +29,24 @@ const {
   MARKETPLACE_BOOKING_STATS_TTL,
   bookingListKey,
   bookingStatsKey,
+  conversationListKey,
+  routeConversationListKey,
   getMarketplaceCache,
   setMarketplaceCache,
   invalidateMarketplaceCaches,
-  invalidateMarketplaceBookingCaches
+  invalidateMarketplaceBookingCaches,
+  invalidateMarketplaceConversationCaches,
+  MARKETPLACE_CONVERSATION_LIST_TTL,
+  MARKETPLACE_ROUTE_CONVERSATION_TTL
 } = require('../utils/marketplaceCache')
 
 const invalidateBookingReadCaches = booking =>
-  invalidateMarketplaceBookingCaches(booking?.buyerId, booking?.sellerId)
+  Promise.all([
+    invalidateMarketplaceBookingCaches(booking?.buyerId, booking?.sellerId),
+    typeof invalidateMarketplaceConversationCaches === 'function'
+      ? invalidateMarketplaceConversationCaches(booking?.buyerId, booking?.sellerId)
+      : Promise.resolve(false)
+  ])
 
 function geoFieldToLabel(v) {
   if (v == null) return null
@@ -49,6 +59,44 @@ function geoFieldToLabel(v) {
     }
   }
   return null
+}
+
+const objectIdString = value => {
+  const id = value && typeof value === 'object' ? value._id || value.id : value
+  return id == null ? null : id.toString()
+}
+
+const routeStatusMatches = (status, filter) => {
+  if (!filter || String(filter).toLowerCase() === 'all') return true
+  const normalized = String(filter).toUpperCase()
+  if (normalized === 'BOOKING') return ['DRAFT', 'REQUESTED', 'CONFIRMED'].includes(status)
+  if (normalized === 'COMPLETED') return status === 'COMPLETED'
+  if (normalized === 'NEGOTIATING') return status === 'NEGOTIATING'
+  return status === normalized
+}
+
+// This is deliberately a list-update event, never a chat-room event.  Actual
+// messages continue to be emitted only to chat:<bookingId>.
+async function emitConversationListUpdate(io, { bookingId, senderId, receiverId, message }) {
+  const routeUnreadCount = await TransporterMessage.countDocuments({
+    bookingId,
+    receiverId,
+    status: { $ne: 'READ' }
+  })
+  io.to(`transporter:${receiverId}`).emit('marketplace:conversation:updated', {
+    transporterId: senderId.toString(),
+    bookingId: bookingId.toString(),
+    lastMessage: message,
+    routeUnreadCount,
+    refresh: true
+  })
+  io.to(`transporter:${senderId}`).emit('marketplace:conversation:updated', {
+    transporterId: receiverId.toString(),
+    bookingId: bookingId.toString(),
+    lastMessage: message,
+    routeUnreadCount: 0,
+    refresh: true
+  })
 }
 
 function forwardControllerError(next, error) {
@@ -355,7 +403,7 @@ const getBooking = async (req, res, next) => {
         readAt: new Date()
       }
     )
-    await invalidateMarketplaceBookingCaches(userId)
+    await invalidateBookingReadCaches(booking)
 
     const messages = await TransporterMessage.find({ bookingId: id })
       .populate('senderId', 'name mobile')
@@ -568,6 +616,12 @@ const proposePriceOffer = async (req, res, next) => {
       io.to(`chat:${id}`).emit('chat:message:new', chatPayload)
       io.to(`transporter:${recipientId}`).emit('chat:message:new', chatPayload)
       io.to(`transporter:${recipientId}`).emit('message:new', chatPayload)
+      await emitConversationListUpdate(io, {
+        bookingId: id,
+        senderId: userId,
+        receiverId: recipientId,
+        message: populatedMsg
+      })
       io.to(`transporter:${recipientId}`).emit('booking:price-proposed', {
         booking: populatedBooking,
         message: populatedMsg
@@ -713,6 +767,12 @@ const acceptProposal = async (req, res, next) => {
       io.to(`chat:${id}`).emit('chat:message:new', chatPayload)
       io.to(`transporter:${receiverId}`).emit('chat:message:new', chatPayload)
       io.to(`transporter:${receiverId}`).emit('message:new', chatPayload)
+      await emitConversationListUpdate(io, {
+        bookingId: id,
+        senderId: userId,
+        receiverId,
+        message: populatedMsg
+      })
       try {
         const notif = buildMarketplaceMessageNotificationFields({
           bookingId: id,
@@ -1432,10 +1492,7 @@ const submitBooking = async (req, res, next) => {
   }
 }
 
-/**
- * Marketplace chat list (WhatsApp-style): bookings + last message + unread
- * GET /api/vehicle-bookings/conversations
- */
+/** Marketplace chat list, grouped by the other transporter (not booking). */
 const getConversations = async (req, res, next) => {
   try {
     const userId = getTransporterActorId(req.user)
@@ -1445,6 +1502,14 @@ const getConversations = async (req, res, next) => {
         message: 'Only transporter accounts can list conversations'
       })
     }
+
+    const page = Math.max(Number(req.query.page) || 1, 1)
+    const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100)
+    const cacheKey = typeof conversationListKey === 'function'
+      ? conversationListKey(userId, { page, limit })
+      : null
+    const cached = cacheKey ? await getMarketplaceCache(cacheKey) : null
+    if (cached) return res.status(200).json(cached)
 
     const userObjectId = new mongoose.Types.ObjectId(userId)
     const bookings = await VehicleBooking.find({
@@ -1506,15 +1571,14 @@ const getConversations = async (req, res, next) => {
       return acc
     }, {})
 
-    const conversations = bookings.map(b => {
+    const grouped = new Map()
+    for (const b of bookings) {
       const bid = b._id.toString()
-      const buyerRef = b.buyerId
-      const buyerKey =
-        buyerRef && typeof buyerRef === 'object' && buyerRef._id
-          ? buyerRef._id.toString()
-          : buyerRef?.toString?.() ?? `${buyerRef}`
+      const buyerKey = objectIdString(b.buyerId)
       const isBuyer = buyerKey === userId
       const counterparty = isBuyer ? b.sellerId : b.buyerId
+      const counterpartyId = objectIdString(counterparty)
+      if (!counterpartyId) continue
       const lastMessage = lastMap[bid] || null
       const uAt = b.updatedAt ? new Date(b.updatedAt).getTime() : 0
       const mAt = lastMessage?.createdAt
@@ -1522,37 +1586,147 @@ const getConversations = async (req, res, next) => {
         : 0
       const lastActivityAt = new Date(Math.max(uAt, mAt))
 
-      const post = b.postId
-      const bookingForList =
-        post && typeof post === 'object'
-          ? {
-              ...b,
-              postId: {
-                ...post,
-                originLabel: geoFieldToLabel(post.origin),
-                destinationLabel: geoFieldToLabel(post.destination)
-              }
-            }
-          : b
-
-      return {
-        booking: bookingForList,
-        lastMessage,
-        unreadCount: unreadMap[bid] || 0,
-        counterparty,
-        lastActivityAt
+      const existing = grouped.get(counterpartyId)
+      if (!existing) {
+        grouped.set(counterpartyId, {
+          transporter: {
+            _id: counterpartyId,
+            name: counterparty?.name || null,
+            company: counterparty?.company || null,
+            mobile: counterparty?.mobile || null,
+            isOnline: typeof isTransporterOnline === 'function'
+              ? isTransporterOnline(counterpartyId)
+              : false
+          },
+          lastMessage,
+          lastActivityAt,
+          totalUnreadCount: unreadMap[bid] || 0,
+          routeConversationCount: 1,
+          isOnline: typeof isTransporterOnline === 'function'
+            ? isTransporterOnline(counterpartyId)
+            : false
+        })
+      } else {
+        existing.totalUnreadCount += unreadMap[bid] || 0
+        existing.routeConversationCount += 1
+        if (lastActivityAt > existing.lastActivityAt) {
+          existing.lastActivityAt = lastActivityAt
+          existing.lastMessage = lastMessage
+        }
       }
-    })
+    }
 
-    conversations.sort(
+    const allConversations = [...grouped.values()]
+
+    allConversations.sort(
       (a, b) => b.lastActivityAt.getTime() - a.lastActivityAt.getTime()
     )
 
-    return res.status(200).json({
+    const conversations = allConversations.slice((page - 1) * limit, page * limit)
+    const response = {
       success: true,
       message: 'Conversations retrieved',
-      data: { conversations, total: conversations.length }
+      data: {
+        conversations,
+        total: allConversations.length,
+        pagination: { page, limit, pages: Math.ceil(allConversations.length / limit) }
+      }
+    }
+    if (cacheKey) await setMarketplaceCache(cacheKey, response, MARKETPLACE_CONVERSATION_LIST_TTL)
+
+    return res.status(200).json(response)
+  } catch (error) {
+    return forwardControllerError(next, error)
+  }
+}
+
+/**
+ * Booking threads for one authorized transporter pair.  The booking id remains
+ * the thread identity; this endpoint only supplies the second-level overview.
+ */
+const getRouteConversations = async (req, res, next) => {
+  try {
+    const userId = getTransporterActorId(req.user)
+    const { transporterId } = req.params
+    if (!userId) return res.status(403).json({ success: false, message: 'Only transporter accounts can list conversations' })
+    if (!mongoose.Types.ObjectId.isValid(transporterId) || transporterId === userId) {
+      return res.status(400).json({ success: false, message: 'A valid other transporterId is required' })
+    }
+
+    const { filter = 'all' } = req.query
+    const cacheKey = typeof routeConversationListKey === 'function'
+      ? routeConversationListKey(userId, transporterId, { filter: String(filter).toLowerCase() })
+      : null
+    const cached = cacheKey ? await getMarketplaceCache(cacheKey) : null
+    if (cached) return res.status(200).json(cached)
+
+    const userObjectId = new mongoose.Types.ObjectId(userId)
+    const otherObjectId = new mongoose.Types.ObjectId(transporterId)
+    const bookings = await VehicleBooking.find({
+      $and: [
+        { $or: [
+          { buyerId: userObjectId, sellerId: otherObjectId },
+          { buyerId: otherObjectId, sellerId: userObjectId }
+        ] },
+        { $nor: [{ inboxHiddenBy: userObjectId }] }
+      ]
     })
+      .populate('vehicleId', 'vehicleNumber vehicleType')
+      .populate('postId', 'origin destination vehicleType')
+      .lean()
+
+    const isUnreadFilter = String(filter).toLowerCase() === 'unread'
+    const visibleBookings = bookings.filter(booking =>
+      isUnreadFilter || routeStatusMatches(booking.status, filter)
+    )
+    const ids = visibleBookings.map(booking => booking._id)
+    const [lastByBooking, unreadAgg] = await Promise.all([
+      ids.length ? TransporterMessage.aggregate([
+        { $match: { bookingId: { $in: ids } } },
+        { $sort: { createdAt: -1 } },
+        { $group: { _id: '$bookingId', lastMessageId: { $first: '$_id' } } }
+      ]) : [],
+      ids.length ? TransporterMessage.aggregate([
+        { $match: { bookingId: { $in: ids }, receiverId: userObjectId, status: { $ne: 'READ' } } },
+        { $group: { _id: '$bookingId', count: { $sum: 1 } } }
+      ]) : []
+    ])
+    const latestIds = lastByBooking.map(item => item.lastMessageId).filter(Boolean)
+    const latestMessages = latestIds.length
+      ? await TransporterMessage.find({ _id: { $in: latestIds } }).lean()
+      : []
+    const latestByBooking = Object.fromEntries(latestMessages.map(message => [message.bookingId.toString(), message]))
+    const unreadByBooking = Object.fromEntries(unreadAgg.map(item => [item._id.toString(), item.count]))
+
+    const routes = visibleBookings.map(booking => {
+      const bid = booking._id.toString()
+      const post = booking.postId || {}
+      const vehicle = booking.vehicleId || {}
+      const lastMessage = latestByBooking[bid] || null
+      return {
+        bookingId: bid,
+        postId: objectIdString(booking.postId),
+        assignmentId: objectIdString(booking.assignmentId),
+        vehicleId: objectIdString(booking.vehicleId),
+        routeIndex: booking.routeIndex,
+        direction: booking.direction,
+        origin: geoFieldToLabel(post.origin),
+        destination: geoFieldToLabel(post.destination),
+        vehicleType: vehicle.vehicleType || post.vehicleType || null,
+        vehicleNumber: vehicle.vehicleNumber || null,
+        status: booking.status,
+        agreedPrice: booking.agreedPrice,
+        proposedPrice: booking.lastPriceProposal?.proposedPrice || null,
+        unreadMessageCount: unreadByBooking[bid] || 0,
+        lastMessage,
+        lastMessageAt: lastMessage?.createdAt || booking.updatedAt
+      }
+    }).filter(route => !isUnreadFilter || route.unreadMessageCount > 0)
+      .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime())
+
+    const response = { success: true, data: { transporterId, routes, total: routes.length } }
+    if (cacheKey) await setMarketplaceCache(cacheKey, response, MARKETPLACE_ROUTE_CONVERSATION_TTL)
+    return res.status(200).json(response)
   } catch (error) {
     return forwardControllerError(next, error)
   }
@@ -1612,6 +1786,7 @@ module.exports = {
   getBooking,
   getMyBookings,
   getConversations,
+  getRouteConversations,
   hideBookingFromInbox,
   proposePriceOffer,
   acceptProposal,

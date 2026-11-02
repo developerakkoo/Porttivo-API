@@ -168,5 +168,6 @@ vehicleBookingSchema.index({ sellerId: 1, status: 1 });
 vehicleBookingSchema.index({ postId: 1, status: 1 });
 vehicleBookingSchema.index({ createdAt: -1 });
 vehicleBookingSchema.index({ buyerId: 1, sellerId: 1 });
+vehicleBookingSchema.index({ sellerId: 1, buyerId: 1, updatedAt: -1 });
 
 module.exports = mongoose.model('VehicleBooking', vehicleBookingSchema);

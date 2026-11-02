@@ -26,7 +26,10 @@ const {
   setUnreadMessageCache,
   invalidateUnreadMessageCache
 } = require('../utils/unreadMessageCache')
-const { invalidateMarketplaceBookingCaches } = require('../utils/marketplaceCache')
+const {
+  invalidateMarketplaceBookingCaches,
+  invalidateMarketplaceConversationCaches
+} = require('../utils/marketplaceCache')
 
 /**
  * Send a message in booking conversation
@@ -107,6 +110,7 @@ const sendMessage = async (req, res, next) => {
       attachments,
     });
     await invalidateMarketplaceBookingCaches(booking.buyerId, booking.sellerId)
+    await invalidateMarketplaceConversationCaches(booking.buyerId, booking.sellerId)
     await invalidateChatCache({ bookingId, userId: senderId });
     await invalidateChatCache({ bookingId, userId: receiverId });
     await invalidateUnreadMessageCache(receiverId)
@@ -126,6 +130,25 @@ const sendMessage = async (req, res, next) => {
       io.to(`chat:${bookingId}`).emit('chat:message:new', payload);
       io.to(`transporter:${receiverId}`).emit('chat:message:new', payload);
       io.to(`transporter:${receiverId}`).emit('message:new', payload);
+      const routeUnreadCount = await TransporterMessage.countDocuments({
+        bookingId,
+        receiverId,
+        status: { $ne: 'READ' }
+      });
+      io.to(`transporter:${receiverId}`).emit('marketplace:conversation:updated', {
+        transporterId: senderId,
+        bookingId: String(bookingId),
+        lastMessage: populatedMessage,
+        routeUnreadCount,
+        refresh: true
+      });
+      io.to(`transporter:${senderId}`).emit('marketplace:conversation:updated', {
+        transporterId: String(receiverId),
+        bookingId: String(bookingId),
+        lastMessage: populatedMessage,
+        routeUnreadCount: 0,
+        refresh: true
+      });
     } catch (err) {
       console.warn('Socket emit failed (chat:message:new):', err.message || err);
     }
@@ -240,7 +263,8 @@ const getConversation = async (req, res, next) => {
         readAt: new Date(),
       }
     );
-    await invalidateMarketplaceBookingCaches(userId)
+    await invalidateMarketplaceBookingCaches(booking.buyerId, booking.sellerId)
+    await invalidateMarketplaceConversationCaches(booking.buyerId, booking.sellerId)
     await invalidateChatCache({ bookingId, userId });
     await invalidateUnreadMessageCache(userId)
 
@@ -369,8 +393,10 @@ const markBookingReadAll = async (req, res, next) => {
         readAt: now,
       }
     );
-      await invalidateMarketplaceBookingCaches(userId)
+      await invalidateMarketplaceBookingCaches(booking.buyerId, booking.sellerId)
+      await invalidateMarketplaceConversationCaches(booking.buyerId, booking.sellerId)
     await invalidateChatCache({ bookingId, userId });
+    await invalidateUnreadMessageCache(userId)
 
     return res.status(200).json({
       success: true,
@@ -414,7 +440,9 @@ const markAsRead = async (req, res, next) => {
     message.status = 'READ';
     message.readAt = new Date();
     await message.save();
-    await invalidateMarketplaceBookingCaches(userId)
+    const readBooking = await VehicleBooking.findById(message.bookingId).select('buyerId sellerId').lean()
+    await invalidateMarketplaceBookingCaches(readBooking?.buyerId || userId, readBooking?.sellerId)
+    await invalidateMarketplaceConversationCaches(readBooking?.buyerId || userId, readBooking?.sellerId)
     await invalidateChatCache({
       bookingId: message.bookingId,
       userId
@@ -530,6 +558,7 @@ const deleteMessage = async (req, res, next) => {
     message.content = '[Message deleted]';
     await message.save();
     await invalidateMarketplaceBookingCaches(message.senderId, message.receiverId)
+    await invalidateMarketplaceConversationCaches(message.senderId, message.receiverId)
     await invalidateChatCache({
       bookingId: message.bookingId,
       userId: message.receiverId
