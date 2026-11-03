@@ -1,5 +1,6 @@
 const Transporter = require('../models/Transporter')
 const { deleteCache, deleteCachePattern } = require('../utils/cache')
+const { invalidateMarketplaceTransporterProfileCache } = require('../utils/marketplaceCache')
 const logger = require('../utils/logger')
 const {
   ensureKyc,
@@ -12,6 +13,7 @@ const {
 const invalidateTransporterCaches = async (transporterId) => {
   await deleteCache(`transporter:profile:${transporterId}`)
   await deleteCachePattern('admin:transporters:*')
+  await invalidateMarketplaceTransporterProfileCache(transporterId)
 }
 
 const loadTransporter = async (id) => {

@@ -13,6 +13,7 @@ const MARKETPLACE_BOOKING_STATS_TTL = 45
 const MARKETPLACE_PAYMENT_LIST_TTL = 45
 const MARKETPLACE_CONVERSATION_LIST_TTL = 15
 const MARKETPLACE_ROUTE_CONVERSATION_TTL = 15
+const MARKETPLACE_TRANSPORTER_PROFILE_TTL = 60
 
 const sortValue = value => {
   if (Array.isArray(value)) return value.map(sortValue)
@@ -82,6 +83,9 @@ const conversationListKey = (userId, query = {}) =>
   `marketplace:conversations:user:${String(userId)}:list:${hashValue(query)}`
 const routeConversationListKey = (userId, transporterId, query = {}) =>
   `marketplace:conversations:user:${String(userId)}:transporter:${String(transporterId)}:routes:${hashValue(query)}`
+const marketplaceTransporterProfileKey = transporterId =>
+  `marketplace:transporter:${String(transporterId)}:profile`
+
 const normalizeCacheId = value => {
   const id = value && typeof value === 'object'
     ? value._id || value.id || value
@@ -177,6 +181,15 @@ const invalidateMarketplacePaymentCaches = async (...userIds) => {
   return results.every(Boolean)
 }
 
+const invalidateMarketplaceTransporterProfileCache = async transporterId => {
+  const normalized = normalizeCacheId(transporterId)
+  if (!normalized) return false
+  const pattern = `marketplace:transporter:${normalized}:*`
+  const invalidated = await deleteMarketplacePattern(pattern)
+  logCacheEvent('CACHE INVALIDATION', { pattern, skipped: !invalidated })
+  return invalidated
+}
+
 module.exports = {
   MARKETPLACE_SEARCH_TTL,
   MARKETPLACE_POST_DETAIL_TTL,
@@ -185,6 +198,7 @@ module.exports = {
   MARKETPLACE_PAYMENT_LIST_TTL,
   MARKETPLACE_CONVERSATION_LIST_TTL,
   MARKETPLACE_ROUTE_CONVERSATION_TTL,
+  MARKETPLACE_TRANSPORTER_PROFILE_TTL,
   serializeStable,
   vehiclePostSearchKey,
   vehiclePostDetailKey,
@@ -193,6 +207,7 @@ module.exports = {
   paymentListKey,
   conversationListKey,
   routeConversationListKey,
+  marketplaceTransporterProfileKey,
   getMarketplaceCache,
   setMarketplaceCache,
   invalidateMarketplaceSearchCache,
@@ -200,5 +215,6 @@ module.exports = {
   invalidateMarketplaceCaches,
   invalidateMarketplaceBookingCaches,
   invalidateMarketplaceConversationCaches,
-  invalidateMarketplacePaymentCaches
+  invalidateMarketplacePaymentCaches,
+  invalidateMarketplaceTransporterProfileCache
 }

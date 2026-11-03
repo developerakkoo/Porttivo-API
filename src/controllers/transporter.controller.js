@@ -13,6 +13,7 @@ const {
 const { TRIP_STATUS } = require('../utils/tripState')
 const { getCache, setCache, deleteCache, deleteCachePattern } = require('../utils/cache')
 const { profileKycFields } = require('../services/kyc.service')
+const { invalidateMarketplaceTransporterProfileCache } = require('../utils/marketplaceCache')
 // const { info } = require('../utils/logger')
 const logger = require('../utils/logger')
 /**
@@ -69,6 +70,9 @@ const getProfile = async (req, res, next) => {
           hasAccess: transporter.hasAccess,
           hasPinSet: transporter.hasPinSet(),
           walletBalance: transporter.walletBalance,
+          profileImage: transporter.profileImage || null,
+          about: transporter.about || null,
+          baseLocation: transporter.baseLocation || null,
           kycStatus,
           isKycCompleted,
           kycMessage,
@@ -94,7 +98,7 @@ const getProfile = async (req, res, next) => {
  */
 const updateProfile = async (req, res, next) => {
   try {
-    const { name, email, company, operatingCountry } = req.body
+    const { name, email, company, operatingCountry, about, baseLocation, profileImage } = req.body
 
     // Build update object
     const updateData = {}
@@ -110,6 +114,9 @@ const updateProfile = async (req, res, next) => {
       updateData.email = normalizedEmail || null
     }
     if (company !== undefined) updateData.company = company?.trim()
+    if (about !== undefined) updateData.about = about ? String(about).trim() : null
+    if (baseLocation !== undefined) updateData.baseLocation = baseLocation ? String(baseLocation).trim() : null
+    if (profileImage !== undefined) updateData.profileImage = profileImage ? String(profileImage).trim() : null
     if (operatingCountry !== undefined) {
       const normalizedOperatingCountry =
         normalizeOperatingCountry(operatingCountry)
@@ -142,6 +149,7 @@ const updateProfile = async (req, res, next) => {
     // Invalidate profile cache
     const profileCacheKey = `transporter:profile:${req.user.id}`
     await deleteCache(profileCacheKey)
+    await invalidateMarketplaceTransporterProfileCache(req.user.id)
     await deleteCachePattern('admin:dashboard-stats:*')
     await deleteCachePattern('admin:analytics:*')
     await deleteCachePattern('admin:transporters:*')

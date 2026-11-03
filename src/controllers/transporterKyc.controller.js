@@ -7,6 +7,7 @@ const {
   validateIFSC
 } = require('../utils/validation')
 const { deleteCache, deleteCachePattern } = require('../utils/cache')
+const { invalidateMarketplaceTransporterProfileCache } = require('../utils/marketplaceCache')
 const logger = require('../utils/logger')
 
 /**
@@ -98,6 +99,7 @@ const invalidateTransporterCache = async (transporterId) => {
     await deleteCachePattern('admin:transporters-with-vehicles:*')
     await deleteCachePattern('admin:dashboard-stats:*')
     await deleteCachePattern('admin:analytics:*')
+    await invalidateMarketplaceTransporterProfileCache(transporterId)
   } catch (error) {
     logger.error('Error invalidating transporter cache:', error)
   }

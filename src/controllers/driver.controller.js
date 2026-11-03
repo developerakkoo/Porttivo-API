@@ -32,7 +32,7 @@ const cacheDriverTripResponse = async (cacheKey, response, ttl) => {
 }
 
 const normalizeOptionalMobile = (value, fieldName) => {
-  if (value === undefined || value === null || value === '') return null
+  if (value === undefined || value === null || value === '') return { value: null }
   const cleanedMobile = String(value).replace(/\D/g, '')
   if (cleanedMobile.length !== 10) {
     return { error: `${fieldName} must be 10 digits` }
@@ -41,7 +41,7 @@ const normalizeOptionalMobile = (value, fieldName) => {
 }
 
 const normalizeLicenseValidTill = value => {
-  if (value === undefined || value === null || value === '') return null
+  if (value === undefined || value === null || value === '') return { value: null }
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) {
     return { error: 'License valid till must be a valid date' }

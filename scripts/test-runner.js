@@ -15,6 +15,7 @@ const kycTests = require('../tests/kyc.test');
 const paymentChatCacheTests = require('../tests/paymentChatCache.test');
 const readApiCacheTests = require('../tests/readApiCache.test');
 const marketplaceCacheTests = require('../tests/marketplaceCache.test');
+const transporterMarketplaceProfileTests = require('../tests/transporterMarketplaceProfile.test');
 
 const buildTripCreateController = (overrides = {}) =>
   loadWithMocks(path.resolve(process.cwd(), 'src/controllers/trip.controller.js'), {
@@ -104,6 +105,7 @@ const tests = [
   ...paymentChatCacheTests,
   ...readApiCacheTests,
   ...marketplaceCacheTests,
+  ...transporterMarketplaceProfileTests,
   {
     name: 'active customer trips include driver location and trip progress',
     async run() {

@@ -41,6 +41,39 @@ const transporterSchema = new mongoose.Schema(
       type: String,
       trim: true
     },
+    profileImage: {
+      type: String,
+      trim: true,
+      default: null
+    },
+    about: {
+      type: String,
+      trim: true,
+      default: null,
+      maxlength: [1000, 'About section must be 1000 characters or fewer']
+    },
+    baseLocation: {
+      type: String,
+      trim: true,
+      default: null
+    },
+    gstNumber: {
+      type: String,
+      trim: true,
+      uppercase: true,
+      default: null
+    },
+    gstVerification: {
+      status: {
+        type: String,
+        enum: ['unverified', 'pending', 'verified', 'rejected'],
+        default: 'unverified'
+      },
+      verifiedAt: {
+        type: Date,
+        default: null
+      }
+    },
     operatingCountry: {
       type: String,
       trim: true,

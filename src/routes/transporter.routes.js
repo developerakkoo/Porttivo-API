@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { authenticate } = require('../middleware/auth.middleware');
 const { getProfile, updateProfile, setPin, getDashboard } = require('../controllers/transporter.controller');
+const { getMarketplaceProfile } = require('../controllers/transporterMarketplaceProfile.controller');
 const {
   getKycStatus,
   submitOrUpdateKyc,
@@ -16,7 +17,14 @@ const {
 // All routes require authentication
 router.use(authenticate);
 
-// Verify user is a transporter
+/**
+ * @route   GET /api/transporters/:transporterId/marketplace-profile
+ * @desc    Get transporter public marketplace profile
+ * @access  Private (Authenticated users: transporters, company users, customers, admins)
+ */
+router.get('/:transporterId/marketplace-profile', getMarketplaceProfile);
+
+// Verify user is a transporter for management routes
 router.use((req, res, next) => {
   if (req.user.userType !== 'transporter') {
     return res.status(403).json({

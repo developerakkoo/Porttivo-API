@@ -1954,6 +1954,7 @@ const reviewTransporterKyc = async (req, res, next) => {
 
     await deleteCache(`transporter:profile:${req.params.id}`);
     await deleteCache(`transporter:dashboard:${req.params.id}`);
+    await invalidateMarketplaceTransporterProfileCache(req.params.id);
     await invalidateAdminCaches([
       'admin:dashboard-stats:*',
       'admin:analytics:*',

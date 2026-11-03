@@ -79,6 +79,35 @@ function postDestinationApiFields(p) {
   }
 }
 
+const TRANSPORTER_SUMMARY_POPULATE = 'name company mobile status rating ratingCount profileImage kyc.status kyc.isCompleted kyc.adminReviewed'
+
+function mapTransporterSummary(t) {
+  if (!t) return null
+  const id = t._id || t.id || t
+  if (typeof t !== 'object' || (!t.name && !t.company && !t.mobile && !t.status)) {
+    return { id }
+  }
+  const isKycComplete = Boolean(
+    (t.kyc?.status === 'completed' || t.kyc?.isCompleted === true) &&
+    t.kyc?.adminReviewed === true
+  )
+  const isVerified = Boolean(
+    isKycComplete &&
+    t.status === 'active'
+  )
+  return {
+    id: t._id || t,
+    name: t.name || null,
+    company: t.company || null,
+    mobile: t.mobile || null,
+    status: t.status || null,
+    profileImage: t.profileImage || null,
+    rating: t.rating != null ? Number(Number(t.rating).toFixed(1)) : null,
+    ratingCount: t.ratingCount || 0,
+    isVerified
+  }
+}
+
 function mapAssignmentForApi(a, post) {
   const n = canonicalDestinationStopCount(post.destination, post.destinations)
   const served = effectiveServedStopIndexes(a, n)
@@ -428,20 +457,12 @@ const createAvailability = async (req, res, next) => {
     // Populate transporter and vehicle for frontend-friendly response
     const populated = await VehicleRouteAvailability.findById(post._id)
       .populate('vehicleId', 'vehicleNumber vehicleType trailerType driverId')
-      .populate('transporterId', 'name company mobile status')
+      .populate('transporterId', TRANSPORTER_SUMMARY_POPULATE)
       .lean()
 
     const response = {
       id: populated._id,
-      transporter: populated.transporterId
-        ? {
-            id: populated.transporterId._id || populated.transporterId,
-            name: populated.transporterId.name || null,
-            company: populated.transporterId.company || null,
-            mobile: populated.transporterId.mobile || null,
-            status: populated.transporterId.status || null
-          }
-        : null,
+      transporter: mapTransporterSummary(populated.transporterId),
       vehicle: populated.vehicleId
         ? {
             id: populated.vehicleId._id,
@@ -637,7 +658,7 @@ const searchAvailability = async (req, res, next) => {
       .skip(skip)
       .limit(Number(limit))
       .populate('vehicleId', 'vehicleNumber vehicleType transporterId')
-      .populate('transporterId', 'name company mobile status')
+      .populate('transporterId', TRANSPORTER_SUMMARY_POPULATE)
       .lean()
 
     // Load assignments for all returned posts so we can show which vehicles were added
@@ -670,15 +691,7 @@ const searchAvailability = async (req, res, next) => {
         )
         return {
           id: p._id,
-          transporter: p.transporterId
-            ? {
-                id: p.transporterId._id || p.transporterId,
-                name: p.transporterId.name || null,
-                company: p.transporterId.company || null,
-                mobile: p.transporterId.mobile || null,
-                status: p.transporterId.status || null
-              }
-            : { id: p.transporterId },
+          transporter: mapTransporterSummary(p.transporterId),
           vehicleId: p.vehicleId ? p.vehicleId._id : null,
           vehicleNumber: p.vehicleId ? p.vehicleId.vehicleNumber : null,
           vehicleType: p.vehicleType,
@@ -738,7 +751,7 @@ const getMyPosts = async (req, res, next) => {
     const posts = await VehicleRouteAvailability.find({ transporterId })
       .sort({ createdAt: -1 })
       .populate('vehicleId', 'vehicleNumber vehicleType trailerType')
-      .populate('transporterId', 'name company mobile status')
+      .populate('transporterId', TRANSPORTER_SUMMARY_POPULATE)
       .lean()
 
     // Load assignments for these posts
@@ -761,15 +774,7 @@ const getMyPosts = async (req, res, next) => {
 
     const results = posts.map(p => ({
       id: p._id,
-      transporter: p.transporterId
-        ? {
-            id: p.transporterId._id || p.transporterId,
-            name: p.transporterId.name || null,
-            company: p.transporterId.company || null,
-            mobile: p.transporterId.mobile || null,
-            status: p.transporterId.status || null
-          }
-        : null,
+      transporter: mapTransporterSummary(p.transporterId),
       vehicle: p.vehicleId
         ? {
             id: p.vehicleId._id,
@@ -824,7 +829,7 @@ const getById = async (req, res, next) => {
 
     const post = await VehicleRouteAvailability.findById(id)
       .populate('vehicleId', 'vehicleNumber vehicleType trailerType')
-      .populate('transporterId', 'name company mobile status')
+      .populate('transporterId', TRANSPORTER_SUMMARY_POPULATE)
       .lean()
 
     if (!post) {
@@ -861,15 +866,7 @@ const getById = async (req, res, next) => {
 
     const response = {
       id: p._id,
-      transporter: p.transporterId
-        ? {
-            id: p.transporterId._id || p.transporterId,
-            name: p.transporterId.name || null,
-            company: p.transporterId.company || null,
-            mobile: p.transporterId.mobile || null,
-            status: p.transporterId.status || null
-          }
-        : null,
+      transporter: mapTransporterSummary(p.transporterId),
       vehicle: p.vehicleId
         ? {
             id: p.vehicleId._id,
@@ -1248,20 +1245,12 @@ const updateAvailability = async (req, res, next) => {
 
     const populated = await VehicleRouteAvailability.findById(post._id)
       .populate('vehicleId', 'vehicleNumber vehicleType trailerType')
-      .populate('transporterId', 'name company mobile status')
+      .populate('transporterId', TRANSPORTER_SUMMARY_POPULATE)
       .lean()
 
     const response = {
       id: populated._id,
-      transporter: populated.transporterId
-        ? {
-            id: populated.transporterId._id || populated.transporterId,
-            name: populated.transporterId.name || null,
-            company: populated.transporterId.company || null,
-            mobile: populated.transporterId.mobile || null,
-            status: populated.transporterId.status || null
-          }
-        : null,
+      transporter: mapTransporterSummary(populated.transporterId),
       vehicle: populated.vehicleId
         ? {
             id: populated.vehicleId._id,
@@ -1339,20 +1328,12 @@ const cancelPost = async (req, res, next) => {
     // Populate for response & emit socket event
     const populated = await VehicleRouteAvailability.findById(post._id)
       .populate('vehicleId', 'vehicleNumber vehicleType trailerType')
-      .populate('transporterId', 'name company mobile status')
+      .populate('transporterId', TRANSPORTER_SUMMARY_POPULATE)
       .lean()
 
     const response = {
       id: populated._id,
-      transporter: populated.transporterId
-        ? {
-            id: populated.transporterId._id || populated.transporterId,
-            name: populated.transporterId.name || null,
-            company: populated.transporterId.company || null,
-            mobile: populated.transporterId.mobile || null,
-            status: populated.transporterId.status || null
-          }
-        : null,
+      transporter: mapTransporterSummary(populated.transporterId),
       vehicle: populated.vehicleId
         ? {
             id: populated.vehicleId._id,
@@ -1401,15 +1382,7 @@ const cancelPost = async (req, res, next) => {
 function buildOwnerPostResponse(populated) {
   return {
     id: populated._id,
-    transporter: populated.transporterId
-      ? {
-          id: populated.transporterId._id || populated.transporterId,
-          name: populated.transporterId.name || null,
-          company: populated.transporterId.company || null,
-          mobile: populated.transporterId.mobile || null,
-          status: populated.transporterId.status || null
-        }
-      : null,
+    transporter: mapTransporterSummary(populated.transporterId),
     vehicle: populated.vehicleId
       ? {
           id: populated.vehicleId._id,
@@ -1501,7 +1474,7 @@ const setPostPausedState = async (req, res, next, { pause }) => {
 
     const populated = await VehicleRouteAvailability.findById(post._id)
       .populate('vehicleId', 'vehicleNumber vehicleType trailerType')
-      .populate('transporterId', 'name company mobile status')
+      .populate('transporterId', TRANSPORTER_SUMMARY_POPULATE)
       .lean()
 
     const response = buildOwnerPostResponse(populated)
@@ -1735,7 +1708,7 @@ const addVehicleToPost = async (req, res, next) => {
 
       const populated = await VehicleRouteAvailability.findById(post._id)
         .populate('vehicleId', 'vehicleNumber vehicleType trailerType')
-        .populate('transporterId', 'name company mobile status')
+        .populate('transporterId', TRANSPORTER_SUMMARY_POPULATE)
         .lean()
 
       const response = {
