@@ -247,7 +247,8 @@ const createAvailability = async (req, res, next) => {
       durationDays,
       quantity,
       note,
-      pricePerVehicle
+      pricePerVehicle,
+      sourceTripId: sourceTripIdRaw
     } = req.body
 
     if (!origin || origin.toString().trim() === '') {
@@ -425,6 +426,17 @@ const createAvailability = async (req, res, next) => {
     }
     const totalQty = dqParsed.quantities.reduce((a, b) => a + b, 0)
 
+    let sourceTripId = null
+    if (sourceTripIdRaw != null && String(sourceTripIdRaw).trim() !== '') {
+      const raw = String(sourceTripIdRaw).trim()
+      if (!mongoose.Types.ObjectId.isValid(raw)) {
+        return res
+          .status(400)
+          .json({ success: false, message: 'Invalid sourceTripId' })
+      }
+      sourceTripId = raw
+    }
+
     const post = await VehicleRouteAvailability.create({
       transporterId,
       vehicleId: vehicleId || null,
@@ -441,6 +453,7 @@ const createAvailability = async (req, res, next) => {
       availableFrom: fromDate,
       availableTo: toDate,
       note: note || null,
+      sourceTripId,
       status: 'draft'
     })
     await invalidateMarketplaceCaches(post._id)
@@ -481,6 +494,7 @@ const createAvailability = async (req, res, next) => {
       availableFrom: populated.availableFrom,
       availableTo: populated.availableTo,
       note: populated.note,
+      sourceTripId: populated.sourceTripId || null,
       status: populated.status,
       createdAt: populated.createdAt,
       updatedAt: populated.updatedAt,
@@ -703,6 +717,7 @@ const searchAvailability = async (req, res, next) => {
           availableFrom: p.availableFrom,
           availableTo: p.availableTo,
           note: p.note,
+          sourceTripId: p.sourceTripId || null,
           availableVehicles: bookableAssignments.map(a =>
             mapAssignmentForApi(a, p)
           ),
@@ -792,6 +807,7 @@ const getMyPosts = async (req, res, next) => {
       availableFrom: p.availableFrom,
       availableTo: p.availableTo,
       note: p.note,
+      sourceTripId: p.sourceTripId || null,
       availableVehicles: (myAssignmentsByPost[p._id] || []).map(a =>
         mapAssignmentForApi(a, p)
       ),
@@ -884,6 +900,7 @@ const getById = async (req, res, next) => {
       availableFrom: p.availableFrom,
       availableTo: p.availableTo,
       note: p.note,
+      sourceTripId: p.sourceTripId || null,
       availableVehicles: bookableAssignments.map(a => mapAssignmentForApi(a, p)),
       status: p.status,
       createdAt: p.createdAt,

@@ -154,6 +154,14 @@ const vehicleRouteAvailabilitySchema = new mongoose.Schema(
 
     note: { type: String },
 
+    /** Marketplace trip this next-load listing was posted from, if any. */
+    sourceTripId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Trip',
+      default: null,
+      index: true,
+    },
+
     status: {
       type: String,
       enum: ['draft', 'active', 'paused', 'cancelled', 'expired', 'fulfilled'],
