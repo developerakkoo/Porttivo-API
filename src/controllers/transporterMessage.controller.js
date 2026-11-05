@@ -31,6 +31,28 @@ const {
   invalidateMarketplaceConversationCaches
 } = require('../utils/marketplaceCache')
 
+function emitChatReadReceipts(bookingId, messages, readAt) {
+  if (!Array.isArray(messages) || messages.length === 0) return;
+  try {
+    const io = getIO();
+    for (const message of messages) {
+      const readPayload = {
+        bookingId,
+        messageId: message._id,
+        readAt,
+      };
+      io.to(`chat:${bookingId}`).emit('chat:message:read', readPayload);
+      if (message.senderId) {
+        const senderId = message.senderId._id || message.senderId;
+        io.to(`transporter:${senderId}`).emit('chat:message:read', readPayload);
+        io.to(`transporter:${senderId}`).emit('message:read', readPayload);
+      }
+    }
+  } catch (err) {
+    console.warn('Socket emit failed (chat:message:read):', err.message || err);
+  }
+}
+
 /**
  * Send a message in booking conversation
  * POST /api/messages
@@ -252,6 +274,12 @@ const getConversation = async (req, res, next) => {
 
     const otherPartyId = isBuyer ? booking.sellerId : booking.buyerId;
 
+    const newlyRead = await TransporterMessage.find({
+      bookingId,
+      receiverId: userId,
+      status: { $ne: 'READ' },
+    }).select('_id senderId').lean();
+    const readAt = new Date();
     await TransporterMessage.updateMany(
       {
         bookingId,
@@ -260,9 +288,10 @@ const getConversation = async (req, res, next) => {
       },
       {
         status: 'READ',
-        readAt: new Date(),
+        readAt,
       }
     );
+    emitChatReadReceipts(bookingId, newlyRead, readAt);
     await invalidateMarketplaceBookingCaches(booking.buyerId, booking.sellerId)
     await invalidateMarketplaceConversationCaches(booking.buyerId, booking.sellerId)
     await invalidateChatCache({ bookingId, userId });
@@ -381,6 +410,11 @@ const markBookingReadAll = async (req, res, next) => {
       return res.status(403).json({ success: false, message: 'You do not have access to this booking' });
     }
 
+    const newlyRead = await TransporterMessage.find({
+      bookingId,
+      receiverId: userId,
+      status: { $ne: 'READ' },
+    }).select('_id senderId').lean();
     const now = new Date();
     await TransporterMessage.updateMany(
       {
@@ -393,6 +427,7 @@ const markBookingReadAll = async (req, res, next) => {
         readAt: now,
       }
     );
+    emitChatReadReceipts(bookingId, newlyRead, now);
       await invalidateMarketplaceBookingCaches(booking.buyerId, booking.sellerId)
       await invalidateMarketplaceConversationCaches(booking.buyerId, booking.sellerId)
     await invalidateChatCache({ bookingId, userId });
