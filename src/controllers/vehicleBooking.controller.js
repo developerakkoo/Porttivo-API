@@ -1492,6 +1492,49 @@ const submitBooking = async (req, res, next) => {
   }
 }
 
+const conversationListWithoutOnline = response => {
+  const conversations = response?.data?.conversations
+  if (!Array.isArray(conversations)) return response
+  return {
+    ...response,
+    data: {
+      ...response.data,
+      conversations: conversations.map(row => {
+        const transporter = row?.transporter && typeof row.transporter === 'object'
+          ? { ...row.transporter }
+          : row?.transporter
+        if (transporter && typeof transporter === 'object') {
+          delete transporter.isOnline
+        }
+        const next = { ...row, transporter }
+        delete next.isOnline
+        return next
+      })
+    }
+  }
+}
+
+const withLiveConversationOnline = response => {
+  const conversations = response?.data?.conversations
+  if (!Array.isArray(conversations)) return response
+  return {
+    ...response,
+    data: {
+      ...response.data,
+      conversations: conversations.map(row => {
+        const id = row?.transporter?._id || row?.transporter?.id
+        const online = id && typeof isTransporterOnline === 'function'
+          ? !!isTransporterOnline(String(id))
+          : false
+        const transporter = row?.transporter && typeof row.transporter === 'object'
+          ? { ...row.transporter, isOnline: online }
+          : row?.transporter
+        return { ...row, transporter, isOnline: online }
+      })
+    }
+  }
+}
+
 /** Marketplace chat list, grouped by the other transporter (not booking). */
 const getConversations = async (req, res, next) => {
   try {
@@ -1509,7 +1552,7 @@ const getConversations = async (req, res, next) => {
       ? conversationListKey(userId, { page, limit })
       : null
     const cached = cacheKey ? await getMarketplaceCache(cacheKey) : null
-    if (cached) return res.status(200).json(cached)
+    if (cached) return res.status(200).json(withLiveConversationOnline(cached))
 
     const userObjectId = new mongoose.Types.ObjectId(userId)
     const bookings = await VehicleBooking.find({
@@ -1632,7 +1675,13 @@ const getConversations = async (req, res, next) => {
         pagination: { page, limit, pages: Math.ceil(allConversations.length / limit) }
       }
     }
-    if (cacheKey) await setMarketplaceCache(cacheKey, response, MARKETPLACE_CONVERSATION_LIST_TTL)
+    if (cacheKey) {
+      await setMarketplaceCache(
+        cacheKey,
+        conversationListWithoutOnline(response),
+        MARKETPLACE_CONVERSATION_LIST_TTL
+      )
+    }
 
     return res.status(200).json(response)
   } catch (error) {

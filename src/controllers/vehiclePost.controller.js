@@ -40,7 +40,9 @@ const {
 const {
   MARKETPLACE_SEARCH_TTL,
   MARKETPLACE_POST_DETAIL_TTL,
+  MARKETPLACE_MINE_TTL,
   vehiclePostSearchKey,
+  myPostsKey,
   vehiclePostDetailKey,
   getMarketplaceCache,
   setMarketplaceCache,
@@ -763,6 +765,10 @@ const getMyPosts = async (req, res, next) => {
         message: 'Only transporters and authorized company users can access their posts'
       })
 
+    const mineCacheKey = myPostsKey(transporterId)
+    const cachedMine = await getMarketplaceCache(mineCacheKey)
+    if (cachedMine) return res.status(200).json(cachedMine)
+
     const posts = await VehicleRouteAvailability.find({ transporterId })
       .sort({ createdAt: -1 })
       .populate('vehicleId', 'vehicleNumber vehicleType trailerType')
@@ -817,11 +823,13 @@ const getMyPosts = async (req, res, next) => {
       lastEdited: p.updatedAt
     }))
 
-    return res.status(200).json({
+    const response = {
       success: true,
       message: 'Your availability posts',
       data: { results }
-    })
+    }
+    await setMarketplaceCache(mineCacheKey, response, MARKETPLACE_MINE_TTL)
+    return res.status(200).json(response)
   } catch (error) {
     next(error)
   }

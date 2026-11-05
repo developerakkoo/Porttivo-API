@@ -12,6 +12,7 @@ const MARKETPLACE_BOOKING_LIST_TTL = 20
 const MARKETPLACE_BOOKING_STATS_TTL = 45
 const MARKETPLACE_PAYMENT_LIST_TTL = 45
 const MARKETPLACE_CONVERSATION_LIST_TTL = 15
+const MARKETPLACE_MINE_TTL = 30
 const MARKETPLACE_ROUTE_CONVERSATION_TTL = 15
 const MARKETPLACE_TRANSPORTER_PROFILE_TTL = 60
 
@@ -67,6 +68,9 @@ const vehiclePostSearchKey = ({
   }
   return `marketplace:posts:search:${hashValue(query)}`
 }
+
+const myPostsKey = transporterId =>
+  `marketplace:posts:mine:${String(transporterId)}`
 
 const vehiclePostDetailKey = (postId, viewerScope) =>
   `marketplace:post:${String(postId)}:viewer:${hashValue(String(viewerScope))}`
@@ -141,8 +145,18 @@ const invalidateMarketplacePostCache = async postId => {
   return invalidated
 }
 
+const invalidateMarketplaceMineCache = async () => {
+  const pattern = 'marketplace:posts:mine:*'
+  const invalidated = await deleteMarketplacePattern(pattern)
+  logCacheEvent('CACHE INVALIDATION', { pattern, skipped: !invalidated })
+  return invalidated
+}
+
 const invalidateMarketplaceCaches = async postId => {
-  const invalidations = [invalidateMarketplaceSearchCache()]
+  const invalidations = [
+    invalidateMarketplaceSearchCache(),
+    invalidateMarketplaceMineCache()
+  ]
   if (postId) invalidations.push(invalidateMarketplacePostCache(postId))
   const results = await Promise.all(invalidations)
   return results.every(Boolean)
@@ -197,10 +211,12 @@ module.exports = {
   MARKETPLACE_BOOKING_STATS_TTL,
   MARKETPLACE_PAYMENT_LIST_TTL,
   MARKETPLACE_CONVERSATION_LIST_TTL,
+  MARKETPLACE_MINE_TTL,
   MARKETPLACE_ROUTE_CONVERSATION_TTL,
   MARKETPLACE_TRANSPORTER_PROFILE_TTL,
   serializeStable,
   vehiclePostSearchKey,
+  myPostsKey,
   vehiclePostDetailKey,
   bookingListKey,
   bookingStatsKey,
@@ -212,6 +228,7 @@ module.exports = {
   setMarketplaceCache,
   invalidateMarketplaceSearchCache,
   invalidateMarketplacePostCache,
+  invalidateMarketplaceMineCache,
   invalidateMarketplaceCaches,
   invalidateMarketplaceBookingCaches,
   invalidateMarketplaceConversationCaches,

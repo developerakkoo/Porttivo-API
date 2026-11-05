@@ -11,6 +11,20 @@ const {
 } = require('../services/driverTracking.service')
 const { validateContainerNumber, normalizeContainerNumber } = require('../utils/validation')
 const { invalidateTripCaches } = require('../utils/tripCache')
+const {
+  invalidateTripReadCache,
+  invalidateAllTripReadCaches
+} = require('../utils/tripReadCache')
+
+async function invalidateTripAndReadCaches (result) {
+  await invalidateTripCaches()
+  const id = result && (result._id || result.id)
+  if (id) {
+    await invalidateTripReadCache(id)
+    return
+  }
+  await invalidateAllTripReadCaches()
+}
 
 // Milestone Schema
 const milestoneSchema = new mongoose.Schema(
@@ -815,12 +829,12 @@ tripSchema.pre('save', function () {
   }
 })
 
-tripSchema.post('save', invalidateTripCaches)
-tripSchema.post('findOneAndDelete', invalidateTripCaches)
-tripSchema.post('findOneAndUpdate', invalidateTripCaches)
-tripSchema.post('findOneAndReplace', invalidateTripCaches)
-tripSchema.post('updateOne', invalidateTripCaches)
-tripSchema.post('updateMany', invalidateTripCaches)
-tripSchema.post('deleteOne', invalidateTripCaches)
+tripSchema.post('save', invalidateTripAndReadCaches)
+tripSchema.post('findOneAndDelete', invalidateTripAndReadCaches)
+tripSchema.post('findOneAndUpdate', invalidateTripAndReadCaches)
+tripSchema.post('findOneAndReplace', invalidateTripAndReadCaches)
+tripSchema.post('updateOne', invalidateTripAndReadCaches)
+tripSchema.post('updateMany', invalidateTripAndReadCaches)
+tripSchema.post('deleteOne', invalidateTripAndReadCaches)
 
 module.exports = mongoose.model('Trip', tripSchema)

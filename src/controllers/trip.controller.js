@@ -100,6 +100,7 @@ const logger = require('../utils/logger')
 const {
   TRIP_TTL,
   tripKey,
+  tripGroupKey,
   getTripReadCache,
   setTripReadCache,
   invalidateTripReadCache
@@ -1649,6 +1650,44 @@ const deriveTripMovementCategory = trip => {
   return 'inTransit'
 }
 
+const cacheIdOf = value => {
+  if (value == null || value === '') return null
+  if (typeof value === 'object') {
+    const id = value._id || value.id
+    return id == null ? null : String(id)
+  }
+  return String(value)
+}
+
+const cachedTripVisibleTo = (cached, req) => {
+  const data = cached?.data
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return false
+  if (req.user?.userType === 'admin') return true
+  const transporterId = getTransporterId(req.user)
+  if (!transporterId) return false
+  const viewer = String(transporterId)
+  const ids = [
+    cacheIdOf(data.transporterId),
+    cacheIdOf(data.acceptedTransporterId),
+    data.isFromBooking ? cacheIdOf(data.customerId) : null
+  ].filter(Boolean)
+  return ids.includes(viewer)
+}
+
+const tripGroupCacheVisible = (cached, transporterId) => {
+  const trips = cached?.data?.trips
+  if (!Array.isArray(trips) || trips.length === 0 || !transporterId) return false
+  const viewer = String(transporterId)
+  return trips.every(trip => {
+    const ids = [
+      cacheIdOf(trip?.transporterId),
+      cacheIdOf(trip?.acceptedTransporterId),
+      trip?.isFromBooking ? cacheIdOf(trip?.customerId) : null
+    ].filter(Boolean)
+    return ids.includes(viewer)
+  })
+}
+
 /**
  * Get an aggregated "trip group" (a multi-route/multi-vehicle trip): all trips
  * sharing the given tripGroupId, or the single trip whose _id === groupId
@@ -1677,6 +1716,15 @@ const getTripGroup = async (req, res, next) => {
         success: false,
         message: 'Access denied. You do not have permission to view trips.'
       })
+    }
+
+    const groupCacheKey = tripGroupKey(groupId)
+    const cachedGroup = await getTripReadCache(groupCacheKey)
+    if (
+      cachedGroup &&
+      (isAdmin || tripGroupCacheVisible(cachedGroup, transporterId))
+    ) {
+      return res.json(cachedGroup)
     }
 
     const orClauses = [{ tripGroupId: groupId }]
@@ -1728,10 +1776,6 @@ const getTripGroup = async (req, res, next) => {
       }
     }
 
-    const cacheKey = tripKey(groupId)
-    const cached = await getTripReadCache(cacheKey)
-    if (cached) return res.json(cached)
-
     const routes = Array.from(routesByIndex.values()).sort(
       (a, b) => a.routeIndex - b.routeIndex
     )
@@ -1749,13 +1793,15 @@ const getTripGroup = async (req, res, next) => {
       routes
     }
 
-    return res.status(200).json({
+    const response = {
       success: true,
       data: {
         group,
         trips: serializedTrips
       }
-    })
+    }
+    await setTripReadCache(groupCacheKey, response, TRIP_TTL)
+    return res.status(200).json(response)
   } catch (error) {
     next(error)
   }
@@ -1887,6 +1933,12 @@ const getTripById = async (req, res, next) => {
   try {
     const { id } = req.params
     const transporterId = getTransporterId(req.user)
+
+    const earlyCacheKey = tripKey(id)
+    const cachedTrip = await getTripReadCache(earlyCacheKey)
+    if (cachedTrip && cachedTripVisibleTo(cachedTrip, req)) {
+      return res.json(cachedTrip)
+    }
 
     // Find trip
     const trip = await Trip.findById(id)

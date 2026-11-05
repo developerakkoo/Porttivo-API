@@ -33,6 +33,15 @@ const timelineKey = (tripId, query) =>
 const completedLocationKey = (tripId, query) =>
   `porttivo:trip:${tripId}:location-trail:completed:${queryHash(query)}`
 
+const tripGroupKey = groupId => `porttivo:trip:group:${groupId}`
+
+const invalidateAllTripReadCaches = async () => {
+  const pattern = 'porttivo:trip:*'
+  const result = await deleteCachePattern(pattern)
+  if (result) console.info(`INVALIDATE ${pattern}`)
+  return result
+}
+
 const getTripReadCache = async key => {
   const value = await getCache(key)
   console.info(`${value ? 'HIT' : 'MISS'} ${key}`)
@@ -50,7 +59,8 @@ const invalidateTripReadCache = async tripId => {
     tripKey(tripId),
     milestoneKey(tripId),
     `porttivo:trip:${tripId}:timeline:*`,
-    `porttivo:trip:${tripId}:location-trail:completed:*`
+    `porttivo:trip:${tripId}:location-trail:completed:*`,
+    'porttivo:trip:group:*'
   ]
   await Promise.all(keys.map(async key => {
     const isPattern = key.endsWith('*')
@@ -75,10 +85,12 @@ module.exports = {
   TIMELINE_TTL,
   COMPLETED_LOCATION_TTL,
   tripKey,
+  tripGroupKey,
   milestoneKey,
   timelineKey,
   completedLocationKey,
   getTripReadCache,
   setTripReadCache,
-  invalidateTripReadCache
+  invalidateTripReadCache,
+  invalidateAllTripReadCaches
 }

@@ -1,9 +1,14 @@
 const { getTransporterId } = require('../middleware/permission.middleware');
+const { getCache, setCache, deleteCachePattern } = require('../utils/cache');
 const {
   serializeCustomer,
   createCustomer,
   listCustomers,
 } = require('../services/transporterCustomer.service');
+
+const CUSTOMER_LIST_TTL = 60;
+const customerListKey = (transporterId, q) =>
+  `transporter:customers:${transporterId}:${String(q || '').trim().toLowerCase()}`;
 
 const listTransporterCustomers = async (req, res, next) => {
   try {
@@ -16,12 +21,17 @@ const listTransporterCustomers = async (req, res, next) => {
     }
 
     const q = req.query.q?.toString?.()?.trim?.() || '';
-    const results = await listCustomers(transporterId, q);
+    const cacheKey = customerListKey(transporterId, q);
+    const cached = await getCache(cacheKey);
+    if (cached) return res.status(200).json(cached);
 
-    return res.status(200).json({
+    const results = await listCustomers(transporterId, q);
+    const response = {
       success: true,
       data: { results },
-    });
+    };
+    await setCache(cacheKey, response, CUSTOMER_LIST_TTL);
+    return res.status(200).json(response);
   } catch (error) {
     next(error);
   }
@@ -45,6 +55,7 @@ const createTransporterCustomer = async (req, res, next) => {
         message: result.message,
       });
     }
+    await deleteCachePattern(`transporter:customers:${transporterId}:*`);
 
     return res.status(result.status).json({
       success: true,
