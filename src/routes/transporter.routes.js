@@ -3,6 +3,7 @@ const router = express.Router();
 const { authenticate } = require('../middleware/auth.middleware');
 const { getProfile, updateProfile, setPin, getDashboard } = require('../controllers/transporter.controller');
 const { getMarketplaceProfile } = require('../controllers/transporterMarketplaceProfile.controller');
+const { getTransporterReviews } = require('../controllers/marketplaceReview.controller');
 const {
   getKycStatus,
   submitOrUpdateKyc,
@@ -23,6 +24,13 @@ router.use(authenticate);
  * @access  Private (Authenticated users: transporters, company users, customers, admins)
  */
 router.get('/:transporterId/marketplace-profile', getMarketplaceProfile);
+
+/**
+ * @route   GET /api/transporters/:transporterId/reviews
+ * @desc    Get transporter reviews and rating distribution
+ * @access  Private (Authenticated users: transporters, company users, customers, admins)
+ */
+router.get('/:transporterId/reviews', getTransporterReviews);
 
 // Verify user is a transporter for management routes
 router.use((req, res, next) => {

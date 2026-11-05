@@ -45,6 +45,8 @@ const notificationSchema = new mongoose.Schema(
         'QUOTE_NOT_SELECTED',
         'QUOTE_COUNTERED',
         'QUOTE_MESSAGE',
+        'TRIP_RATING_REQUEST',
+        'TRIP_RATING_RECEIVED',
         'OTHER',
       ],
       required: [true, 'Notification type is required'],

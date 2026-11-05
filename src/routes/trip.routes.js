@@ -41,6 +41,11 @@ const {
   getSharedTripLocationTrail,
 } = require('../controllers/tripMilestone.controller');
 const { uploadPOD, approvePOD } = require('../controllers/tripPOD.controller');
+const {
+  postTripRating,
+  getTripRating,
+  putTripRating,
+} = require('../controllers/marketplaceReview.controller');
 const { uploadPOD: uploadPODMiddleware, uploadMilestonePhotos, handleMulterError } = require('../middleware/upload.middleware');
 const { optionalAuth } = require('../middleware/auth.middleware');
 const { createTripAdvancePayment, verifyTripAdvancePayment, getTransporterTripAdvancePayments } = require('../controllers/tripAdvancePayment.controller')
@@ -101,6 +106,11 @@ router.get('/:id/location-trail', getTripLocationTrail);
 // POD routes
 router.post('/:id/pod', uploadPODMiddleware, handleMulterError, uploadPOD);
 router.put('/:id/pod/approve', approvePOD);
+
+// Rating & Review routes for completed trips
+router.post('/:id/rating', postTripRating);
+router.get('/:id/rating', getTripRating);
+router.put('/:id/rating', putTripRating);
 
 // Sharing routes
 router.post('/:id/share', shareTrip);

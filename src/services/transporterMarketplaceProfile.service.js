@@ -3,6 +3,7 @@ const Vehicle = require('../models/Vehicle')
 const VehicleRouteAvailability = require('../models/VehicleRouteAvailability')
 const TransporterMessage = require('../models/TransporterMessage')
 const VehicleBooking = require('../models/VehicleBooking')
+const MarketplaceReview = require('../models/MarketplaceReview')
 
 /**
  * Format response time in minutes into a user-friendly label
@@ -273,13 +274,22 @@ const getMarketplaceTransporterProfile = async (transporterId) => {
     return null
   }
 
-  const [totalActiveFleet, averageResponseTime, baseLocation] = await Promise.all([
+  const [totalActiveFleet, averageResponseTime, baseLocation, recentReviews] = await Promise.all([
     Vehicle.countDocuments({
       transporterId: transporter._id,
       status: 'active'
     }),
     calculateAverageResponseTime(transporter._id),
-    resolveBaseLocation(transporter)
+    resolveBaseLocation(transporter),
+    MarketplaceReview.find({
+      toTransporterId: transporter._id,
+      status: 'ACTIVE'
+    })
+      .populate('fromTransporterId', 'name company profileImage')
+      .sort({ createdAt: -1 })
+      .limit(3)
+      .lean()
+      .catch(() => [])
   ])
 
   const membership = calculateMembershipDuration(transporter.createdAt)
@@ -297,6 +307,20 @@ const getMarketplaceTransporterProfile = async (transporterId) => {
     totalReviews: ratingCount,
     rating,
     ratingCount,
+    recentReviews: (recentReviews || []).map((r) => ({
+      id: r._id,
+      rating: r.rating,
+      categoryRatings: r.categoryRatings,
+      reviewText: r.reviewText,
+      tags: r.tags,
+      createdAt: r.createdAt,
+      reviewer: {
+        id: r.fromTransporterId?._id || null,
+        name: r.fromTransporterId?.name || null,
+        company: r.fromTransporterId?.company || null,
+        profileImage: r.fromTransporterId?.profileImage || null,
+      },
+    })),
     membershipDuration: membership,
     yearsWithPorttivo: membership.yearsWithPorttivo,
     memberSince: membership.memberSince,

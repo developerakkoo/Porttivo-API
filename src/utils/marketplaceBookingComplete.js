@@ -2,6 +2,7 @@ const VehicleBooking = require('../models/VehicleBooking')
 const { getIO } = require('../services/socket.service')
 const { CLOSED_TRIP_STATUSES } = require('./tripState')
 const { invalidateMarketplaceBookingCaches } = require('./marketplaceCache')
+const { sendTripRatingPromptNotification } = require('../services/marketplaceReview.service')
 
 /**
  * Notify both transporter parties that a marketplace booking reached COMPLETED (trip closed).
@@ -34,8 +35,18 @@ function emitBookingCompleted(bookingLean) {
  * @returns {Promise<object|null>} updated or existing booking lean, or null
  */
 async function completeMarketplaceBookingAfterTripClosed(trip) {
+  if (!CLOSED_TRIP_STATUSES.includes(trip?.status)) return null
+
+  // For inquiry-based marketplace trips (from awarded quotes)
+  if (trip?.isFromInquiry) {
+    try {
+      await sendTripRatingPromptNotification(trip)
+    } catch (err) {
+      console.warn('sendTripRatingPromptNotification failed for inquiry trip:', err.message || err)
+    }
+  }
+
   if (!trip?.bookingId || !trip.isFromBooking) return null
-  if (!CLOSED_TRIP_STATUSES.includes(trip.status)) return null
 
   const existing = await VehicleBooking.findById(trip.bookingId).lean()
   if (!existing) return null
@@ -62,6 +73,11 @@ async function completeMarketplaceBookingAfterTripClosed(trip) {
       booking.sellerId
     )
     emitBookingCompleted(booking)
+    try {
+      await sendTripRatingPromptNotification(trip)
+    } catch (err) {
+      console.warn('sendTripRatingPromptNotification failed:', err.message || err)
+    }
   }
   return booking
 }
