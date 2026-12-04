@@ -107,7 +107,12 @@ const checkVehicleHasActiveTrip = async (vehicleSelector, excludeTripId = null) 
  */
 const checkVehicleHasTripHistory = async (vehicleId) => {
   try {
-    const tripCount = await Trip.countDocuments({ vehicleId });
+    const tripCount = await Trip.countDocuments({
+      $or: [
+        { vehicleId },
+        { 'assignments.vehicleId': vehicleId },
+      ],
+    });
     return tripCount > 0;
   } catch (error) {
     console.error('Error checking trip history:', error);

@@ -68,7 +68,8 @@ const {
   syncTripLocationsToSavedCatalog
 } = require('../services/savedLocation.service')
 const {
-  upsertCustomerLastUsed
+  upsertCustomerLastUsed,
+  normalizeCustomerName
 } = require('../services/transporterCustomer.service')
 const {
   assignTripQueueMetadata,
@@ -3545,8 +3546,10 @@ const getCustomerTripsByCustomer = async (req, res, next) => {
     }
 
     if (customerName) {
+      const normalized = normalizeCustomerName(customerName)
+      const escaped = normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       query.customerName = {
-        $regex: customerName.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+        $regex: escaped.replace(/ /g, '\\s+'),
         $options: 'i'
       }
     }
